@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tickets">
+<meta name="theme-color" content="#1f3a5f">
+<title>Train Tickets</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1d232b; --muted: #6b7480;
+    --accent: #1f3a5f; --ok: #1f7a4d; --warn: #b5541c; --line: #e2e5ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121417; --card: #1c1f24; --text: #e8eaed; --muted: #9aa1aa; --accent: #7fa6d6; --ok: #5cc48d; --warn: #e8935a; --line: #2c3038; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text);
+         padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 24px); }
+  header { padding: 20px 16px 8px; max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .summary { color: var(--muted); font-size: .9rem; }
+  main { max-width: 640px; margin: 0 auto; padding: 0 16px; }
+  .tabs { display: flex; gap: 6px; margin: 12px 0; }
+  .tabs button { flex: 1; padding: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 10px; font-size: .95rem; }
+  .tabs button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+  .ticket { display: flex; gap: 12px; align-items: flex-start; }
+  .ticket .info { flex: 1; min-width: 0; }
+  .route { font-weight: 600; font-size: 1.05rem; }
+  .meta { color: var(--muted); font-size: .85rem; margin-top: 2px; }
+  .notes { font-size: .85rem; margin-top: 6px; white-space: pre-wrap; word-break: break-word; }
+  .badge { display: inline-block; font-size: .75rem; padding: 2px 8px; border-radius: 99px; margin-top: 6px; }
+  .badge.unused { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+  .badge.used { background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted); }
+  .badge.expired { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .actions { display: flex; flex-direction: column; gap: 6px; }
+  .actions button { padding: 8px 10px; font-size: .85rem; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); white-space: nowrap; }
+  .actions .toggle { background: var(--accent); color: #fff; border-color: var(--accent); }
+  form label { display: block; font-size: .8rem; color: var(--muted); margin: 10px 0 4px; }
+  form input, form select, form textarea { width: 100%; padding: 10px; font-size: 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font-family: inherit; }
+  .row { display: flex; gap: 10px; } .row > div { flex: 1; }
+  .primary { width: 100%; margin-top: 14px; padding: 12px; font-size: 1rem; border: none; border-radius: 10px; background: var(--accent); color: #fff; }
+  .secondary { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: .9rem; }
+  .empty { text-align: center; color: var(--muted); padding: 30px 0; }
+  .backup { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; }
+  .hidden { display: none; }
+  details summary { cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Train Tickets</h1>
+  <div class="summary" id="summary"></div>
+</header>
+<main>
+  <details class="card" id="formBox">
+    <summary id="formTitle">+ Add ticket</summary>
+    <form id="form">
+      <input type="hidden" id="editId">
+      <div class="row">
+        <div><label for="from">From</label><input id="from" required></div>
+        <div><label for="to">To</label><input id="to" required></div>
+      </div>
+      <div class="row">
+        <div><label for="date">Travel date</label><input type="date" id="date"></div>
+        <div><label for="validUntil">Valid until</label><input type="date" id="validUntil"></div>
+      </div>
+      <div class="row">
+        <div><label for="type">Type</label>
+          <select id="type">
+            <option>Single</option><option>Return</option><option>Flexible</option>
+            <option>Saver / fixed train</option><option>Pass</option><option>Other</option>
+          </select>
+        </div>
+        <div><label for="price">Price</label><input id="price" inputmode="decimal" placeholder="e.g. 29.90"></div>
+      </div>
+      <label for="ref">Booking reference</label><input id="ref">
+      <label for="notes">Notes</label><textarea id="notes" rows="2"></textarea>
+      <button class="primary" type="submit" id="submitBtn">Save ticket</button>
+      <button class="secondary hidden" type="button" id="cancelEdit" style="width:100%;margin-top:8px">Cancel edit</button>
+    </form>
+  </details>
+
+  <div class="tabs" id="tabs">
+    <button data-f="unused" class="active">Unused</button>
+    <button data-f="used">Used</button>
+    <button data-f="all">All</button>
+  </div>
+
+  <div id="list"></div>
+
+  <div class="backup">
+    <button class="secondary" id="exportBtn">Export backup</button>
+    <button class="secondary" id="importBtn">Import backup</button>
+    <input type="file" id="importFile" accept="application/json" class="hidden">
+  </div>
+  <p class="meta">Data is stored only in this browser on this device. Use Export to keep a backup or move it to another device.</p>
+</main>
+
+<script>
+const KEY = 'trainTickets.v1';
+let filter = 'unused';
+let tickets = load();
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(tickets)); }
+  catch { alert('Could not save. Storage may be full or disabled (e.g. private browsing).'); }
+}
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const today = () => new Date().toISOString().slice(0, 10);
+const isExpired = t => !t.used && t.validUntil && t.validUntil < today();
+
+function render() {
+  const unused = tickets.filter(t => !t.used);
+  const value = unused.reduce((s, t) => s + (parseFloat(String(t.price).replace(',', '.')) || 0), 0);
+  $('summary').textContent = `${unused.length} unused · ${tickets.length - unused.length} used` + (value ? ` · ${value.toFixed(2)} unused value` : '');
+
+  const shown = tickets
+    .filter(t => filter === 'all' || (filter === 'used') === !!t.used)
+    .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+
+  $('list').innerHTML = shown.length ? shown.map(t => {
+    const status = t.used ? 'used' : isExpired(t) ? 'expired' : 'unused';
+    const label = t.used ? `Used${t.usedOn ? ' ' + fmtDate(t.usedOn) : ''}` : isExpired(t) ? 'Expired' : 'Unused';
+    const meta = [fmtDate(t.date), t.type, t.price && t.price, t.validUntil && 'valid until ' + fmtDate(t.validUntil), t.ref && 'Ref ' + t.ref].filter(Boolean).map(esc).join(' · ');
+    return `<div class="card ticket">
+      <div class="info">
+        <div class="route">${esc(t.from)} → ${esc(t.to)}</div>
+        <div class="meta">${meta}</div>
+        ${t.notes ? `<div class="notes">${esc(t.notes)}</div>` : ''}
+        <span class="badge ${status}">${label}</span>
+      </div>
+      <div class="actions">
+        <button class="toggle" data-a="toggle" data-id="${t.id}">${t.used ? 'Mark unused' : 'Mark used'}</button>
+        <button data-a="edit" data-id="${t.id}">Edit</button>
+        <button data-a="del" data-id="${t.id}">Delete</button>
+      </div>
+    </div>`;
+  }).join('') : `<div class="empty">No ${filter === 'all' ? '' : filter + ' '}tickets.</div>`;
+}
+
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const data = {
+    from: $('from').value.trim(), to: $('to').value.trim(), date: $('date').value,
+    validUntil: $('validUntil').value, type: $('type').value, price: $('price').value.trim(),
+    ref: $('ref').value.trim(), notes: $('notes').value.trim()
+  };
+  const id = $('editId').value;
+  if (id) Object.assign(tickets.find(t => t.id === id), data);
+  else tickets.push({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()), used: false, ...data });
+  save(); resetForm(); render();
+});
+
+function resetForm() {
+  $('form').reset(); $('editId').value = '';
+  $('formTitle').textContent = '+ Add ticket'; $('submitBtn').textContent = 'Save ticket';
+  $('cancelEdit').classList.add('hidden'); $('formBox').open = false;
+}
+$('cancelEdit').onclick = resetForm;
+
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const t = tickets.find(x => x.id === b.dataset.id); if (!t) return;
+  if (b.dataset.a === 'toggle') { t.used = !t.used; t.usedOn = t.used ? today() : ''; }
+  if (b.dataset.a === 'del' && confirm(`Delete ${t.from} → ${t.to}?`)) tickets = tickets.filter(x => x !== t);
+  if (b.dataset.a === 'edit') {
+    ['from','to','date','validUntil','type','price','ref','notes'].forEach(k => $(k).value = t[k] || '');
+    $('editId').value = t.id; $('formTitle').textContent = 'Edit ticket'; $('submitBtn').textContent = 'Update ticket';
+    $('cancelEdit').classList.remove('hidden'); $('formBox').open = true; $('formBox').scrollIntoView({ behavior: 'smooth' });
+    return;
+  }
+  save(); render();
+});
+
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  filter = b.dataset.f;
+  [...$('tabs').children].forEach(x => x.classList.toggle('active', x === b));
+  render();
+});
+
+$('exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(tickets, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `train-tickets-${today()}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('importBtn').onclick = () => $('importFile').click();
+$('importFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data)) throw 0;
+    const ids = new Set(tickets.map(t => t.id));
+    const added = data.filter(t => t && t.id && !ids.has(t.id));
+    tickets.push(...added); save(); render();
+    alert(`Imported ${added.length} ticket(s).`);
+  } catch { alert('That file is not a valid backup.'); }
+  e.target.value = '';
+};
+
+render();
+</script>
+</body>
+</html>

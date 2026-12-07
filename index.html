@@ -47,6 +47,8 @@
   .backup { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .hidden { display: none; }
   details summary { cursor: pointer; font-weight: 600; }
+  .dir { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+  #byDir .meta + .dir { border-top: none; }
   #syncStatus { font-weight: 400; margin-left: 6px; }
 </style>
 </head>
@@ -56,6 +58,23 @@
   <div class="summary" id="summary"></div>
 </header>
 <main>
+  <div class="tabs" id="views">
+    <button data-v="tickets" class="active">Tickets</button>
+    <button data-v="vouchers">Vouchers</button>
+  </div>
+
+  <div id="vouchersView" class="hidden">
+    <form class="card" id="vForm">
+      <div class="row">
+        <div><label for="vCode">Voucher code</label><input id="vCode" required autocapitalize="characters" autocorrect="off" spellcheck="false"></div>
+        <div style="flex:0 0 35%"><label for="vAmount">Amount</label><input id="vAmount" inputmode="decimal" placeholder="e.g. 25" required></div>
+      </div>
+      <button class="primary" type="submit">Add voucher</button>
+    </form>
+    <div id="vList"></div>
+  </div>
+
+  <div id="ticketsView">
   <details class="card" id="formBox">
     <summary id="formTitle">+ Add ticket</summary>
     <form id="form">
@@ -90,7 +109,9 @@
     <button data-f="all">All</button>
   </div>
 
+  <div class="card" id="byDir"></div>
   <div id="list"></div>
+  </div>
 
   <details class="card" id="syncBox" style="margin-top:20px">
     <summary>Sync<span id="syncStatus" class="meta"></span></summary>
@@ -137,7 +158,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const today = () => new Date().toISOString().slice(0, 10);
-const live = () => tickets.filter(t => !t.deleted);
+const live = () => tickets.filter(t => !t.deleted && t.kind !== 'voucher');
+const liveVouchers = () => tickets.filter(t => !t.deleted && t.kind === 'voucher');
+const num = v => parseFloat(String(v).replace(',', '.')) || 0;
+let view = 'tickets';
 const newId = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random());
 
 function plusOneYear(d) {
@@ -164,7 +188,24 @@ function merge(a, b) {
 }
 const canon = arr => JSON.stringify([...arr].sort((x, y) => x.id < y.id ? -1 : 1), null, 1);
 
+function renderVouchers() {
+  const vs = liveVouchers().sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+  const total = vs.reduce((s, v) => s + num(v.amount), 0);
+  $('summary').textContent = `${vs.length} voucher${vs.length === 1 ? '' : 's'} · ${total.toFixed(2)} total`;
+  $('vList').innerHTML = vs.length ? vs.map(v => `<div class="card ticket">
+      <div class="info">
+        <div class="route" style="font-family:ui-monospace,Menlo,monospace;word-break:break-all">${esc(v.code)}</div>
+        <div class="meta">${num(v.amount).toFixed(2)}</div>
+      </div>
+      <div class="actions">
+        <button class="toggle" data-a="copy" data-id="${v.id}">Copy code</button>
+        <button data-a="vdel" data-id="${v.id}">Delete</button>
+      </div>
+    </div>`).join('') : '<div class="empty">No vouchers.</div>';
+}
+
 function render() {
+  if (view === 'vouchers') return renderVouchers();
   const all = live();
   const unused = all.filter(t => !t.used);
   const value = unused.reduce((s, t) => s + (parseFloat(String(t.price).replace(',', '.')) || 0), 0);
@@ -173,6 +214,17 @@ function render() {
   const shown = all
     .filter(t => filter === 'all' || (filter === 'used') === !!t.used)
     .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+
+  const groups = new Map();
+  for (const t of shown) {
+    const key = (t.from + '|' + t.to).trim().toLowerCase();
+    const g = groups.get(key) || { label: `${t.from} → ${t.to}`, n: 0 };
+    g.n++; groups.set(key, g);
+  }
+  const dirs = [...groups.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+  $('byDir').classList.toggle('hidden', !dirs.length);
+  $('byDir').innerHTML = `<div class="meta" style="margin:0 0 6px">By direction (${filter})</div>` +
+    dirs.map(d => `<div class="dir"><span>${esc(d.label)}</span><strong>${d.n}</strong></div>`).join('');
 
   $('list').innerHTML = shown.length ? shown.map(t => {
     const status = t.used ? 'used' : isExpired(t) ? 'expired' : 'unused';
@@ -231,6 +283,35 @@ $('list').addEventListener('click', e => {
     tickets = tickets.map(x => x === t ? { id: t.id, deleted: true, updatedAt: Date.now() } : x);
   }
   save(); render();
+});
+
+$('views').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  view = b.dataset.v;
+  [...$('views').children].forEach(x => x.classList.toggle('active', x === b));
+  $('ticketsView').classList.toggle('hidden', view !== 'tickets');
+  $('vouchersView').classList.toggle('hidden', view !== 'vouchers');
+  render();
+});
+
+$('vForm').addEventListener('submit', e => {
+  e.preventDefault();
+  tickets.push({ id: newId(), kind: 'voucher', code: $('vCode').value.trim(), amount: $('vAmount').value.trim(), updatedAt: Date.now() });
+  $('vForm').reset(); save(); render();
+});
+
+$('vList').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const v = tickets.find(x => x.id === b.dataset.id); if (!v) return;
+  if (b.dataset.a === 'copy') {
+    try { await navigator.clipboard.writeText(v.code); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy code', 1200); }
+    catch { prompt('Copy the code:', v.code); }
+    return;
+  }
+  if (b.dataset.a === 'vdel' && confirm(`Delete voucher ${v.code}?`)) {
+    tickets = tickets.map(x => x === v ? { id: v.id, deleted: true, updatedAt: Date.now() } : x);
+    save(); render();
+  }
 });
 
 $('tabs').addEventListener('click', e => {
